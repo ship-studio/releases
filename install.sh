@@ -14,7 +14,10 @@
 # no Homebrew, nothing to install first.
 #
 # Options (env vars):
-#   SHIPSTUDIO_DEST=/path        install dir (default: /Applications)
+#   SHIPSTUDIO_DEST=/path        install dir (default: /Applications; falls
+#                                back to ~/Applications automatically when
+#                                /Applications isn't writable, e.g. standard
+#                                accounts on managed/enterprise Macs)
 #   SHIPSTUDIO_NO_LAUNCH=1       install but don't open the app afterwards
 set -euo pipefail
 
@@ -55,12 +58,23 @@ tar -xzf "$TMP/shipstudio.tar.gz" -C "$TMP"
 APP_PATH="$(find "$TMP" -maxdepth 2 -name '*.app' -type d | head -1)"
 [ -n "$APP_PATH" ] || err "No .app found inside the downloaded archive."
 
-# Use sudo only if the install dir isn't writable by the current user.
+# Pick a destination the current user can actually write to. Admin users can
+# write /Applications directly (it's group-writable for admin), so they never
+# hit this branch. Standard accounts — typically managed/enterprise Macs where
+# the user CAN'T sudo — fall back to the per-user Applications folder instead
+# of dead-ending on a password prompt. An explicit SHIPSTUDIO_DEST is honored
+# as given, with sudo if needed.
 run() { "$@"; }
 mkdir -p "$DEST" 2>/dev/null || true
 if [ ! -w "$DEST" ]; then
-  say "${DEST} needs admin access -- you may be prompted for your password."
-  run() { sudo "$@"; }
+  if [ -n "${SHIPSTUDIO_DEST:-}" ]; then
+    say "${DEST} needs admin access -- you may be prompted for your password."
+    run() { sudo "$@"; }
+  else
+    DEST="${HOME}/Applications"
+    say "/Applications needs admin access -- installing to ${DEST} instead (no password needed)."
+    mkdir -p "$DEST" || err "Could not create ${DEST}."
+  fi
 fi
 
 if [ -d "${DEST}/${APP_NAME}" ]; then
